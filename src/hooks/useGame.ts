@@ -13,11 +13,20 @@ interface UseGameReturn {
   isPaused: boolean
   isVictory: boolean
   bestScore: BestScore | null
+  canClickCards: boolean
   startGame: (difficulty: Difficulty) => void
   handleCardClick: (cardId: string) => void
   pauseGame: () => void
   resumeGame: () => void
   restartGame: () => void
+}
+
+type GamePhase = 'idle' | 'waitingSecond' | 'processing'
+
+type PendingFlipBack = {
+  timerId: ReturnType<typeof setTimeout>
+  firstId: string
+  secondId: string
 }
 
 export function useGame(initialDifficulty: Difficulty | null): UseGameReturn {
@@ -28,136 +37,237 @@ export function useGame(initialDifficulty: Difficulty | null): UseGameReturn {
   const [isPaused, setIsPaused] = useState(false)
   const [isVictory, setIsVictory] = useState(false)
   const [bestScore, setBestScoreState] = useState<BestScore | null>(null)
-  
-  const firstSelectedCard = useRef<Card | null>(null)
-  const secondSelectedCard = useRef<Card | null>(null)
-  const locked = useRef(false)
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-  const currentDifficulty = useRef<Difficulty | null>(initialDifficulty)
 
-  const startTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current)
+  const [gamePhase, setGamePhase] = useState<GamePhase>('idle')
+  const [firstSelectedCardId, setFirstSelectedCardId] = useState<string | null>(null)
+
+  const gameTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const pendingFlipBackRef = useRef<PendingFlipBack | null>(null)
+
+  const currentDifficultyRef = useRef<Difficulty | null>(initialDifficulty)
+  const movesRef = useRef(0)
+  const timerRef = useRef(0)
+  const cardsRef = useRef<Card[]>([])
+
+  useEffect(() => {
+    cardsRef.current = cards
+  }, [cards])
+
+  const canClickCards = gamePhase === 'idle' || gamePhase === 'waitingSecond'
+
+  const clearPendingFlipBackTimer = useCallback(() => {
+    if (pendingFlipBackRef.current) {
+      clearTimeout(pendingFlipBackRef.current.timerId)
+      pendingFlipBackRef.current = null
     }
-    timerRef.current = setInterval(() => {
-      setTimer((prev) => prev + 1)
-    }, 1000)
   }, [])
 
-  const stopTimer = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current)
-      timerRef.current = null
+  const stopGameTimer = useCallback(() => {
+    if (gameTimerRef.current) {
+      clearInterval(gameTimerRef.current)
+      gameTimerRef.current = null
     }
   }, [])
 
-  const startGame = useCallback((selectedDifficulty: Difficulty) => {
-    currentDifficulty.current = selectedDifficulty
-    setCards(generateCards(selectedDifficulty))
+  const resetGame = useCallback(() => {
+    clearPendingFlipBackTimer()
+    stopGameTimer()
+
+    setCards([])
     setMoves(0)
     setTimer(0)
-    setIsPlaying(true)
+    setGamePhase('idle')
+    setFirstSelectedCardId(null)
+    setIsPlaying(false)
     setIsPaused(false)
     setIsVictory(false)
-    firstSelectedCard.current = null
-    secondSelectedCard.current = null
-    locked.current = false
+
+    movesRef.current = 0
+    timerRef.current = 0
+    cardsRef.current = []
+  }, [clearPendingFlipBackTimer, stopGameTimer])
+
+  const startGame = useCallback((selectedDifficulty: Difficulty) => {
+    resetGame()
+
+    currentDifficultyRef.current = selectedDifficulty
+    const newCards = generateCards(selectedDifficulty)
+    setCards(newCards)
+    cardsRef.current = newCards
+
+    setIsPlaying(true)
     setBestScoreState(getBestScore(selectedDifficulty))
-    startTimer()
-  }, [startTimer])
+
+    gameTimerRef.current = setInterval(() => {
+      timerRef.current += 1
+      setTimer(timerRef.current)
+    }, 1000)
+  }, [resetGame])
 
   const pauseGame = useCallback(() => {
     if (isPlaying && !isVictory && !isPaused) {
       setIsPaused(true)
-      stopTimer()
+      stopGameTimer()
     }
-  }, [isPlaying, isVictory, isPaused, stopTimer])
+  }, [isPlaying, isVictory, isPaused, stopGameTimer])
 
   const resumeGame = useCallback(() => {
     if (isPaused) {
       setIsPaused(false)
-      startTimer()
+      gameTimerRef.current = setInterval(() => {
+        timerRef.current += 1
+        setTimer(timerRef.current)
+      }, 1000)
     }
-  }, [isPaused, startTimer])
+  }, [isPaused])
 
   const restartGame = useCallback(() => {
-    stopTimer()
-    if (currentDifficulty.current) {
-      startGame(currentDifficulty.current)
+    if (currentDifficultyRef.current) {
+      startGame(currentDifficultyRef.current)
     }
-  }, [stopTimer, startGame])
+  }, [startGame])
 
-  const resetSelection = useCallback(() => {
-    if (firstSelectedCard.current && secondSelectedCard.current) {
-      setCards((prevCards) =>
-        prevCards.map((card) => {
-          if (card.id === firstSelectedCard.current?.id || card.id === secondSelectedCard.current?.id) {
-            return { ...card, isFlipped: false }
-          }
-          return card
-        })
-      )
+  const executeFlipBack = useCallback((firstId: string, secondId: string) => {
+    if (
+      pendingFlipBackRef.current &&
+      pendingFlipBackRef.current.firstId === firstId &&
+      pendingFlipBackRef.current.secondId === secondId
+    ) {
+      pendingFlipBackRef.current = null
     }
-    firstSelectedCard.current = null
-    secondSelectedCard.current = null
-    locked.current = false
+
+    setCards((prevCards) =>
+      prevCards.map((card) => {
+        if (card.id === firstId || card.id === secondId) {
+          return { ...card, isFlipped: false }
+        }
+        return card
+      })
+    )
+
+    setFirstSelectedCardId(null)
+    setGamePhase('idle')
   }, [])
 
-  const handleCardClick = useCallback((cardId: string) => {
-    if (locked.current || isPaused || isVictory) return
-
-    const clickedCard = cards.find((card) => card.id === cardId)
-    if (!clickedCard || clickedCard.isFlipped || clickedCard.isMatched) return
-
-    const newCards = cards.map((card) =>
-      card.id === cardId ? { ...card, isFlipped: true } : card
-    )
-    setCards(newCards)
-
-    if (!firstSelectedCard.current) {
-      firstSelectedCard.current = clickedCard
-    } else if (!secondSelectedCard.current) {
-      secondSelectedCard.current = clickedCard
-      setMoves((prev) => prev + 1)
-      locked.current = true
-
-      if (firstSelectedCard.current.value === secondSelectedCard.current.value) {
-        const matchedCards = newCards.map((card) => {
-          if (card.id === firstSelectedCard.current?.id || card.id === secondSelectedCard.current?.id) {
-            return { ...card, isMatched: true }
-          }
-          return card
-        })
-        setCards(matchedCards)
-        firstSelectedCard.current = null
-        secondSelectedCard.current = null
-        locked.current = false
-
-        if (checkVictory(matchedCards)) {
-          stopTimer()
-          setIsVictory(true)
-          if (currentDifficulty.current) {
-            const currentMoves = moves + 1
-            setBestScoreState((prev: BestScore | null) => {
-              const isNewRecord = setBestScore(currentDifficulty.current!, currentMoves, timer)
-              if (isNewRecord || !prev) {
-                return getBestScore(currentDifficulty.current!)
-              }
-              return prev
-            })
-          }
-        }
-      } else {
-        setTimeout(resetSelection, 1000)
+  const handleCardClick = useCallback(
+    (cardId: string) => {
+      if (isPaused || isVictory) {
+        return
       }
-    }
-  }, [cards, isPaused, isVictory, moves, timer, resetSelection, stopTimer])
+
+      if (gamePhase === 'processing') {
+        return
+      }
+
+      const currentCards = cardsRef.current
+      const clickedCard = currentCards.find((c) => c.id === cardId)
+
+      if (!clickedCard || clickedCard.isFlipped || clickedCard.isMatched) {
+        return
+      }
+
+      if (gamePhase === 'idle') {
+        setCards((prevCards) =>
+          prevCards.map((card) =>
+            card.id === cardId ? { ...card, isFlipped: true } : card
+          )
+        )
+        setFirstSelectedCardId(cardId)
+        setGamePhase('waitingSecond')
+        return
+      }
+
+      if (gamePhase === 'waitingSecond') {
+        if (firstSelectedCardId === null) {
+          return
+        }
+
+        if (firstSelectedCardId === cardId) {
+          return
+        }
+
+        const firstCard = currentCards.find((c) => c.id === firstSelectedCardId)
+        if (!firstCard) {
+          return
+        }
+
+        setCards((prevCards) =>
+          prevCards.map((card) =>
+            card.id === cardId ? { ...card, isFlipped: true } : card
+          )
+        )
+
+        movesRef.current += 1
+        setMoves(movesRef.current)
+
+        setGamePhase('processing')
+
+        const currentFirstId = firstSelectedCardId
+        const currentSecondId = cardId
+
+        setCards((prevCards) => {
+          const fCard = prevCards.find((c) => c.id === currentFirstId)
+          const sCard = prevCards.find((c) => c.id === currentSecondId)
+
+          if (!fCard || !sCard) {
+            return prevCards
+          }
+
+          if (fCard.value === sCard.value) {
+            const matchedCards = prevCards.map((card) => {
+              if (card.id === currentFirstId || card.id === currentSecondId) {
+                return { ...card, isMatched: true }
+              }
+              return card
+            })
+
+            setFirstSelectedCardId(null)
+            setGamePhase('idle')
+
+            if (checkVictory(matchedCards)) {
+              stopGameTimer()
+              setIsVictory(true)
+              if (currentDifficultyRef.current) {
+                setBestScoreState((prev: BestScore | null) => {
+                  const isNewRecord = setBestScore(
+                    currentDifficultyRef.current!,
+                    movesRef.current,
+                    timerRef.current
+                  )
+                  if (isNewRecord || !prev) {
+                    return getBestScore(currentDifficultyRef.current!)
+                  }
+                  return prev
+                })
+              }
+            }
+
+            return matchedCards
+          } else {
+            const timerId = setTimeout(() => {
+              executeFlipBack(currentFirstId, currentSecondId)
+            }, 1000)
+
+            pendingFlipBackRef.current = {
+              timerId,
+              firstId: currentFirstId,
+              secondId: currentSecondId,
+            }
+
+            return prevCards
+          }
+        })
+      }
+    },
+    [isPaused, isVictory, gamePhase, firstSelectedCardId, stopGameTimer, executeFlipBack]
+  )
 
   useEffect(() => {
     return () => {
-      stopTimer()
+      stopGameTimer()
+      clearPendingFlipBackTimer()
     }
-  }, [stopTimer])
+  }, [stopGameTimer, clearPendingFlipBackTimer])
 
   return {
     cards,
@@ -167,6 +277,7 @@ export function useGame(initialDifficulty: Difficulty | null): UseGameReturn {
     isPaused,
     isVictory,
     bestScore,
+    canClickCards,
     startGame,
     handleCardClick,
     pauseGame,

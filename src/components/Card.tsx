@@ -8,29 +8,38 @@ interface CardProps {
 }
 
 export function Card({ card, onClick, disabled }: CardProps) {
+  const isActuallyDisabled = disabled || card.isFlipped || card.isMatched
+
   const handleClick = () => {
-    if (!disabled && !card.isFlipped && !card.isMatched) {
-      onClick()
+    if (isActuallyDisabled) {
+      return
     }
+    onClick()
   }
 
-  const isDisabled = disabled || card.isFlipped || card.isMatched
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault()
+      if (!isActuallyDisabled) {
+        onClick()
+      }
+    }
+  }
 
   return (
     <div
       className={`card-container ${card.isFlipped || card.isMatched ? 'flipped' : ''} ${
         card.isMatched ? 'matched' : ''
-      }`}
+      } ${isActuallyDisabled ? 'disabled' : ''}`}
       onClick={handleClick}
       role="button"
-      tabIndex={isDisabled ? -1 : 0}
-      aria-disabled={isDisabled}
+      tabIndex={isActuallyDisabled ? -1 : 0}
+      aria-disabled={isActuallyDisabled}
       aria-label={card.isFlipped || card.isMatched ? `卡片 ${card.value}` : '未翻开的卡片'}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault()
-          handleClick()
-        }
+      onKeyDown={handleKeyDown}
+      style={{
+        pointerEvents: isActuallyDisabled ? 'none' : 'auto',
+        cursor: isActuallyDisabled ? 'default' : 'pointer',
       }}
     >
       <div className="card">
