@@ -6,9 +6,10 @@ interface GameBoardProps {
   cards: CardType[]
   onCardClick: (cardId: string) => void
   difficulty: Difficulty
+  disabled: boolean
 }
 
-export function GameBoard({ cards, onCardClick, difficulty }: GameBoardProps) {
+export function GameBoard({ cards, onCardClick, difficulty, disabled }: GameBoardProps) {
   const config = DIFFICULTY_CONFIG[difficulty]
 
   return (
@@ -23,7 +24,7 @@ export function GameBoard({ cards, onCardClick, difficulty }: GameBoardProps) {
           key={card.id}
           card={card}
           onClick={() => onCardClick(card.id)}
-          disabled={false}
+          disabled={disabled}
         />
       ))}
     </div>

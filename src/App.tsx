@@ -16,6 +16,7 @@ function App() {
     isPaused,
     isVictory,
     bestScore,
+    canClickCards,
     startGame,
     handleCardClick,
     pauseGame,
@@ -58,6 +59,7 @@ function App() {
         cards={cards}
         onCardClick={handleCardClick}
         difficulty={difficulty}
+        disabled={!canClickCards}
       />
       <VictoryModal
         isOpen={isVictory}
