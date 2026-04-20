@@ -1,0 +1,31 @@
+import { Card as CardType, Difficulty, DIFFICULTY_CONFIG } from '../types'
+import { Card } from './Card'
+import './GameBoard.css'
+
+interface GameBoardProps {
+  cards: CardType[]
+  onCardClick: (cardId: string) => void
+  difficulty: Difficulty
+}
+
+export function GameBoard({ cards, onCardClick, difficulty }: GameBoardProps) {
+  const config = DIFFICULTY_CONFIG[difficulty]
+
+  return (
+    <div
+      className="game-board"
+      style={{
+        gridTemplateColumns: `repeat(${config.gridCols}, 1fr)`,
+      }}
+    >
+      {cards.map((card) => (
+        <Card
+          key={card.id}
+          card={card}
+          onClick={() => onCardClick(card.id)}
+          disabled={false}
+        />
+      ))}
+    </div>
+  )
+}
